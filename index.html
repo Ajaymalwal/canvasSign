@@ -1,0 +1,1235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PDF Signer</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: "Segoe UI", Tahoma, sans-serif;
+    }
+    body {
+      margin: 0;
+      padding: 16px;
+      background: #f3f4f6;
+      color: #111827;
+    }
+    h1 {
+      margin: 0 0 12px;
+      font-size: 24px;
+    }
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(280px, 360px) minmax(0, 1fr);
+      gap: 16px;
+      align-items: start;
+    }
+    .card {
+      background: #fff;
+      border: 1px solid #d1d5db;
+      border-radius: 10px;
+      padding: 12px;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+      min-width: 0;
+    }
+    .control-group {
+      margin-bottom: 12px;
+    }
+    .control-group label,
+    .control-group p {
+      display: block;
+      font-size: 14px;
+      margin: 0 0 6px;
+    }
+    input[type="file"],
+    input[type="text"],
+    input[type="number"] {
+      width: 100%;
+      box-sizing: border-box;
+      border: 1px solid #9ca3af;
+      border-radius: 6px;
+      padding: 8px;
+      font-size: 14px;
+    }
+    button {
+      border: 1px solid #4b5563;
+      background: #1f2937;
+      color: #fff;
+      border-radius: 6px;
+      padding: 8px 10px;
+      cursor: pointer;
+      font-size: 14px;
+    }
+    button:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+    .button-row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .mode-row {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .mode-btn.active {
+      background: #2563eb;
+      border-color: #1d4ed8;
+    }
+    #drawCanvas {
+      width: 100%;
+      height: 140px;
+      border: 1px dashed #6b7280;
+      border-radius: 6px;
+      touch-action: none;
+      background: #fff;
+    }
+    .signature-preview-wrap {
+      border: 1px solid #d1d5db;
+      border-radius: 8px;
+      min-height: 110px;
+      display: grid;
+      place-items: center;
+      background: #f9fafb;
+      overflow: hidden;
+    }
+    #signaturePreview {
+      max-width: 100%;
+      max-height: 100px;
+      display: none;
+    }
+    #viewerArea {
+      overflow: auto;
+      max-height: calc(100vh - 40px);
+      -webkit-overflow-scrolling: touch;
+    }
+    .viewer-toolbar {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+    .viewer-toolbar .spacer {
+      flex: 1 1 auto;
+    }
+    .viewer-meta {
+      font-size: 14px;
+      color: #374151;
+      white-space: nowrap;
+    }
+    #pdfWrapper {
+      position: relative;
+      display: inline-block;
+      background: #fff;
+      max-width: 100%;
+    }
+    #pdfCanvas {
+      display: block;
+      background: #fff;
+    }
+    #signatureLayer {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+    }
+    .stamp {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      border: 1px solid #2563eb;
+      background: rgba(219, 234, 254, 0.5);
+      cursor: move;
+      pointer-events: auto;
+      user-select: none;
+      touch-action: none;
+      padding: 2px;
+      box-sizing: border-box;
+    }
+    .stamp.selected {
+      border-color: #1d4ed8;
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.18);
+    }
+    .stamp img {
+      display: block;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+    .stamp-resize-handle {
+      position: absolute;
+      width: 16px;
+      height: 16px;
+      right: -9px;
+      bottom: -9px;
+      border-radius: 999px;
+      background: #2563eb;
+      border: 2px solid #ffffff;
+      box-shadow: 0 0 0 1px rgba(37, 99, 235, 0.35);
+      cursor: nwse-resize;
+      pointer-events: auto;
+    }
+    .status {
+      margin-top: 8px;
+      font-size: 13px;
+      color: #374151;
+      min-height: 18px;
+    }
+    .helper {
+      font-size: 12px;
+      color: #6b7280;
+      margin-top: 4px;
+    }
+    @media (max-width: 920px) {
+      body {
+        padding: 12px;
+      }
+      .layout {
+        grid-template-columns: 1fr;
+      }
+      #viewerArea {
+        max-height: none;
+        min-height: 55vh;
+      }
+    }
+    @media (max-width: 640px) {
+      h1 {
+        font-size: 22px;
+      }
+      .button-row button {
+        flex: 1 1 calc(50% - 8px);
+      }
+      .viewer-toolbar .spacer {
+        display: none;
+      }
+      .viewer-meta {
+        width: 100%;
+        white-space: normal;
+      }
+      .stamp-resize-handle {
+        width: 18px;
+        height: 18px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <h1>PDF Sign Tool</h1>
+  <div class="layout">
+    <section class="card">
+      <div class="control-group">
+        <label for="pdfInput">Upload PDF</label>
+        <input id="pdfInput" type="file" accept="application/pdf">
+      </div>
+
+      <div class="control-group">
+        <p>Signature Type</p>
+        <div class="mode-row">
+          <button class="mode-btn active" data-mode="draw" type="button">Draw</button>
+          <button class="mode-btn" data-mode="type" type="button">Keyboard</button>
+          <button class="mode-btn" data-mode="initials" type="button">Initials</button>
+          <button class="mode-btn" data-mode="image" type="button">Image</button>
+        </div>
+      </div>
+
+      <div class="control-group" id="drawModeSection">
+        <label>Draw Signature</label>
+        <canvas id="drawCanvas" width="320" height="140"></canvas>
+        <div class="button-row" style="margin-top: 8px;">
+          <button type="button" id="clearDrawBtn">Clear</button>
+        </div>
+      </div>
+
+      <div class="control-group" id="typeModeSection" style="display: none;">
+        <label for="typedSignatureInput">Type Signature (Keyboard)</label>
+        <input id="typedSignatureInput" type="text" placeholder="Type full signature">
+      </div>
+
+      <div class="control-group" id="initialsModeSection" style="display: none;">
+        <label for="initialsInput">Type Initials</label>
+        <input id="initialsInput" type="text" maxlength="5" placeholder="AB">
+      </div>
+
+      <div class="control-group" id="imageModeSection" style="display: none;">
+        <label for="imageInput">Upload Signature Image</label>
+        <input id="imageInput" type="file" accept="image/*">
+        <div class="button-row" style="margin-top: 8px;">
+          <button type="button" id="removeBackgroundBtn" disabled>Remove Background</button>
+        </div>
+        <div id="backgroundRemovalMethod" class="helper" style="margin-top: 6px;">Last method: Not run yet</div>
+      </div>
+
+      <div class="control-group">
+        <label for="signatureWidth">Signature Width (px on preview)</label>
+        <input id="signatureWidth" type="number" min="40" max="500" value="180">
+      </div>
+
+      <div class="control-group">
+        <p>Signature Preview</p>
+        <div class="signature-preview-wrap">
+          <img id="signaturePreview" alt="Signature preview">
+          <span id="emptyPreviewText">No signature generated yet</span>
+        </div>
+        <div class="helper">Tap or click inside the PDF to place the signature. Drag it to move and use the blue corner handle to resize.</div>
+      </div>
+
+      <div class="button-row">
+        <button type="button" id="createSignatureBtn">Create Signature</button>
+        <button type="button" id="removeSelectedStampBtn" disabled>Remove Selected</button>
+        <button type="button" id="removeStampsBtn" disabled>Remove All Stamps</button>
+        <button type="button" id="downloadPdfBtn" disabled>Download Signed PDF</button>
+      </div>
+
+      <div id="statusText" class="status"></div>
+    </section>
+
+    <section class="card" id="viewerArea">
+      <div class="viewer-toolbar">
+        <button type="button" id="prevPageBtn" disabled>Previous</button>
+        <button type="button" id="nextPageBtn" disabled>Next</button>
+        <button type="button" id="zoomOutBtn" disabled>Zoom -</button>
+        <button type="button" id="zoomResetBtn" disabled>Fit</button>
+        <button type="button" id="zoomInBtn" disabled>Zoom +</button>
+        <span class="spacer"></span>
+        <span id="pageInfo" class="viewer-meta">Page 0 / 0</span>
+        <span id="zoomInfo" class="viewer-meta">Zoom 100%</span>
+      </div>
+      <div id="pdfWrapper">
+        <canvas id="pdfCanvas"></canvas>
+        <div id="signatureLayer"></div>
+      </div>
+    </section>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+  <script>
+    const { PDFDocument } = PDFLib;
+    const pdfJsApi = window.pdfjsLib || window["pdfjs-dist/build/pdf"] || null;
+
+    if (pdfJsApi) {
+      pdfJsApi.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+    } else {
+      console.error("PDF.js failed to load from CDN.");
+    }
+
+    const pdfInput = document.getElementById("pdfInput");
+    const imageInput = document.getElementById("imageInput");
+    const removeBackgroundBtn = document.getElementById("removeBackgroundBtn");
+    const backgroundRemovalMethod = document.getElementById("backgroundRemovalMethod");
+    const drawCanvas = document.getElementById("drawCanvas");
+    const drawCtx = drawCanvas.getContext("2d");
+    const typedSignatureInput = document.getElementById("typedSignatureInput");
+    const initialsInput = document.getElementById("initialsInput");
+    const signatureWidthInput = document.getElementById("signatureWidth");
+
+    const createSignatureBtn = document.getElementById("createSignatureBtn");
+    const clearDrawBtn = document.getElementById("clearDrawBtn");
+    const removeSelectedStampBtn = document.getElementById("removeSelectedStampBtn");
+    const removeStampsBtn = document.getElementById("removeStampsBtn");
+    const downloadPdfBtn = document.getElementById("downloadPdfBtn");
+    const prevPageBtn = document.getElementById("prevPageBtn");
+    const nextPageBtn = document.getElementById("nextPageBtn");
+    const zoomOutBtn = document.getElementById("zoomOutBtn");
+    const zoomResetBtn = document.getElementById("zoomResetBtn");
+    const zoomInBtn = document.getElementById("zoomInBtn");
+
+    const signaturePreview = document.getElementById("signaturePreview");
+    const emptyPreviewText = document.getElementById("emptyPreviewText");
+    const statusText = document.getElementById("statusText");
+    const pageInfo = document.getElementById("pageInfo");
+    const zoomInfo = document.getElementById("zoomInfo");
+
+    const pdfCanvas = document.getElementById("pdfCanvas");
+    const pdfCtx = pdfCanvas.getContext("2d");
+    const pdfWrapper = document.getElementById("pdfWrapper");
+    const signatureLayer = document.getElementById("signatureLayer");
+
+    const modeButtons = [...document.querySelectorAll(".mode-btn")];
+    const sectionsByMode = {
+      draw: document.getElementById("drawModeSection"),
+      type: document.getElementById("typeModeSection"),
+      initials: document.getElementById("initialsModeSection"),
+      image: document.getElementById("imageModeSection")
+    };
+
+    let activeMode = "draw";
+    let pdfBytes = null;
+    let pdfDoc = null;
+    let currentPage = 1;
+    let pageCount = 0;
+    let currentViewport = null;
+    let signatureDataUrl = "";
+    let signatureNaturalWidth = 0;
+    let signatureNaturalHeight = 0;
+    let imageModeDataUrl = "";
+    let zoomMultiplier = 1;
+    let currentRenderTask = null;
+    let selectedStampId = null;
+    const stamps = [];
+    let stampIdCounter = 0;
+    const MIN_ZOOM = 0.6;
+    const MAX_ZOOM = 2.4;
+    const ZOOM_STEP = 0.2;
+    const MIN_STAMP_WIDTH = 48;
+
+    function setStatus(text) {
+      statusText.textContent = text;
+    }
+
+    function clamp(value, min, max) {
+      return Math.min(max, Math.max(min, value));
+    }
+
+    function updateZoomButtons() {
+      const hasPdf = Boolean(pdfDoc);
+      zoomOutBtn.disabled = !hasPdf || zoomMultiplier <= MIN_ZOOM;
+      zoomResetBtn.disabled = !hasPdf || Math.abs(zoomMultiplier - 1) < 0.01;
+      zoomInBtn.disabled = !hasPdf || zoomMultiplier >= MAX_ZOOM;
+      zoomInfo.textContent = `Zoom ${Math.round(zoomMultiplier * 100)}%`;
+    }
+
+    function updateStampActionButtons() {
+      const hasSelectedStamp = stamps.some((stamp) => stamp.id === selectedStampId);
+      removeSelectedStampBtn.disabled = !hasSelectedStamp;
+      removeStampsBtn.disabled = stamps.length === 0;
+      downloadPdfBtn.disabled = stamps.length === 0 || !pdfDoc;
+    }
+
+    function getStampPixels(stamp) {
+      return {
+        x: stamp.xRatio * pdfCanvas.width,
+        y: stamp.yRatio * pdfCanvas.height,
+        width: stamp.widthRatio * pdfCanvas.width,
+        height: stamp.heightRatio * pdfCanvas.height
+      };
+    }
+
+    function constrainStampPixels(x, y, width, height) {
+      const aspectRatio = height / width || 0.3;
+      const minWidth = Math.min(MIN_STAMP_WIDTH, pdfCanvas.width);
+      const maxWidth = Math.min(pdfCanvas.width, pdfCanvas.height / aspectRatio);
+      const safeWidth = clamp(width, minWidth, Math.max(minWidth, maxWidth));
+      const safeHeight = safeWidth * aspectRatio;
+      return {
+        x: clamp(x, safeWidth / 2, pdfCanvas.width - safeWidth / 2),
+        y: clamp(y, safeHeight / 2, pdfCanvas.height - safeHeight / 2),
+        width: safeWidth,
+        height: safeHeight
+      };
+    }
+
+    function updateStampFromPixels(stamp, x, y, width, height) {
+      const constrained = constrainStampPixels(x, y, width, height);
+      stamp.xRatio = constrained.x / pdfCanvas.width;
+      stamp.yRatio = constrained.y / pdfCanvas.height;
+      stamp.widthRatio = constrained.width / pdfCanvas.width;
+      stamp.heightRatio = constrained.height / pdfCanvas.height;
+    }
+
+    function applyStampNodeLayout(node, stamp) {
+      const stampPixels = getStampPixels(stamp);
+      node.style.left = `${stampPixels.x}px`;
+      node.style.top = `${stampPixels.y}px`;
+      node.style.width = `${stampPixels.width}px`;
+      node.style.height = `${stampPixels.height}px`;
+    }
+
+    function refreshStampSelectionState() {
+      [...signatureLayer.querySelectorAll(".stamp")].forEach((node) => {
+        const stampId = Number(node.dataset.stampId);
+        node.classList.toggle("selected", stampId === selectedStampId);
+      });
+      updateStampActionButtons();
+    }
+
+    function selectStamp(stampId, rerender = false) {
+      selectedStampId = stampId;
+      if (rerender) {
+        renderStampsForCurrentPage();
+        return;
+      }
+      refreshStampSelectionState();
+    }
+
+    function removeSelectedStamp() {
+      if (selectedStampId === null) return;
+      const stampIndex = stamps.findIndex((stamp) => stamp.id === selectedStampId);
+      if (stampIndex === -1) {
+        selectedStampId = null;
+        updateStampActionButtons();
+        return;
+      }
+
+      const [removedStamp] = stamps.splice(stampIndex, 1);
+      selectedStampId = null;
+      renderStampsForCurrentPage();
+      updateStampActionButtons();
+      setStatus(`Removed signature from page ${removedStamp.page}.`);
+    }
+
+    if (!pdfJsApi) {
+      pdfInput.disabled = true;
+      prevPageBtn.disabled = true;
+      nextPageBtn.disabled = true;
+      zoomOutBtn.disabled = true;
+      zoomResetBtn.disabled = true;
+      zoomInBtn.disabled = true;
+      setStatus("PDF viewer failed to load. Refresh the page and check your internet connection.");
+    }
+
+    function setMode(mode) {
+      activeMode = mode;
+      modeButtons.forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.mode === mode);
+      });
+      Object.entries(sectionsByMode).forEach(([key, section]) => {
+        section.style.display = key === mode ? "block" : "none";
+      });
+      updateRemoveBackgroundButtonState();
+    }
+
+    modeButtons.forEach((btn) => {
+      btn.addEventListener("click", () => setMode(btn.dataset.mode));
+    });
+
+    function resetPreview() {
+      signatureDataUrl = "";
+      signatureNaturalWidth = 0;
+      signatureNaturalHeight = 0;
+      signaturePreview.style.display = "none";
+      emptyPreviewText.style.display = "inline";
+      downloadPdfBtn.disabled = stamps.length === 0;
+    }
+
+    function updatePreview(dataUrl) {
+      signatureDataUrl = dataUrl;
+      signaturePreview.src = dataUrl;
+      signaturePreview.onload = () => {
+        signatureNaturalWidth = signaturePreview.naturalWidth;
+        signatureNaturalHeight = signaturePreview.naturalHeight;
+      };
+      signaturePreview.style.display = "block";
+      emptyPreviewText.style.display = "none";
+    }
+
+    function clearDrawCanvas() {
+      drawCtx.clearRect(0, 0, drawCanvas.width, drawCanvas.height);
+      drawCtx.strokeStyle = "#000000";
+      drawCtx.lineWidth = 2;
+      drawCtx.lineCap = "round";
+      drawCtx.lineJoin = "round";
+    }
+
+    clearDrawCanvas();
+
+    let drawing = false;
+    let lastPoint = { x: 0, y: 0 };
+
+    function pointerPos(canvas, evt) {
+      const rect = canvas.getBoundingClientRect();
+      const x = (evt.clientX - rect.left) * (canvas.width / rect.width);
+      const y = (evt.clientY - rect.top) * (canvas.height / rect.height);
+      return { x, y };
+    }
+
+    drawCanvas.addEventListener("pointerdown", (evt) => {
+      drawing = true;
+      lastPoint = pointerPos(drawCanvas, evt);
+      drawCanvas.setPointerCapture(evt.pointerId);
+    });
+
+    drawCanvas.addEventListener("pointermove", (evt) => {
+      if (!drawing) return;
+      const current = pointerPos(drawCanvas, evt);
+      drawCtx.beginPath();
+      drawCtx.moveTo(lastPoint.x, lastPoint.y);
+      drawCtx.lineTo(current.x, current.y);
+      drawCtx.stroke();
+      lastPoint = current;
+    });
+
+    function stopDrawing(evt) {
+      if (!drawing) return;
+      drawing = false;
+      if (evt && evt.pointerId !== undefined) {
+        drawCanvas.releasePointerCapture(evt.pointerId);
+      }
+    }
+
+    drawCanvas.addEventListener("pointerup", stopDrawing);
+    drawCanvas.addEventListener("pointercancel", stopDrawing);
+    drawCanvas.addEventListener("pointerleave", stopDrawing);
+
+    clearDrawBtn.addEventListener("click", () => {
+      clearDrawCanvas();
+      setStatus("Drawing canvas cleared.");
+    });
+
+    imageInput.addEventListener("change", async () => {
+      const file = imageInput.files?.[0];
+      if (!file) return;
+      imageModeDataUrl = await fileToDataURL(file);
+      setBackgroundRemovalMethod("Not run yet");
+      updateRemoveBackgroundButtonState();
+      if (activeMode === "image") {
+        updatePreview(imageModeDataUrl);
+      }
+      setStatus("Image loaded. Click 'Create Signature' to use it.");
+    });
+
+    removeBackgroundBtn.addEventListener("click", async () => {
+      if (!imageModeDataUrl) return;
+      try {
+        removeBackgroundBtn.disabled = true;
+        setStatus("Removing background using remove.bg...");
+        imageModeDataUrl = await removeBackgroundWithRemoveBg(imageModeDataUrl);
+        if (activeMode === "image") {
+          updatePreview(imageModeDataUrl);
+        }
+        setBackgroundRemovalMethod("remove.bg");
+        setStatus("Background removed. Click 'Create Signature' to apply changes.");
+      } catch (error) {
+        console.error(error);
+        try {
+          setStatus("remove.bg failed. Falling back to local background removal...");
+          imageModeDataUrl = await removeBackgroundLocally(imageModeDataUrl);
+          if (activeMode === "image") {
+            updatePreview(imageModeDataUrl);
+          }
+          setBackgroundRemovalMethod("local fallback");
+          setStatus("Background removed locally. Click 'Create Signature' to apply changes.");
+        } catch (fallbackError) {
+          console.error(fallbackError);
+          setBackgroundRemovalMethod("Failed");
+          setStatus(`Failed to remove background: ${fallbackError.message || error.message || "Unknown error"}`);
+        }
+      } finally {
+        updateRemoveBackgroundButtonState();
+      }
+    });
+
+    function setBackgroundRemovalMethod(method) {
+      backgroundRemovalMethod.textContent = `Last method: ${method}`;
+    }
+
+    function updateRemoveBackgroundButtonState() {
+      const hasImage = Boolean(imageModeDataUrl);
+      removeBackgroundBtn.disabled = activeMode !== "image" || !hasImage;
+    }
+
+    async function removeBackgroundWithRemoveBg(dataUrl) {
+      const base64Data = dataUrl.includes(",") ? dataUrl.split(",")[1] : dataUrl;
+      const response = await fetch("/api/remove-bg", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({ imageFileB64: base64Data })
+      });
+
+      if (!response.ok) {
+        const errorText = await response.text();
+        throw new Error(errorText || `HTTP ${response.status}`);
+      }
+
+      const blob = await response.blob();
+      return blobToDataUrl(blob);
+    }
+
+    async function removeBackgroundLocally(dataUrl) {
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => {
+          try {
+            const canvas = document.createElement("canvas");
+            canvas.width = img.width;
+            canvas.height = img.height;
+            const ctx = canvas.getContext("2d");
+            ctx.drawImage(img, 0, 0);
+
+            const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+            const data = imageData.data;
+            const width = canvas.width;
+            const height = canvas.height;
+            const removeMask = new Uint8Array(width * height);
+            const queue = [];
+            let head = 0;
+            const tolerance = 48;
+
+            const enqueue = (index) => {
+              if (!removeMask[index]) {
+                removeMask[index] = 1;
+                queue.push(index);
+              }
+            };
+
+            for (let x = 0; x < width; x++) {
+              enqueue(x);
+              enqueue((height - 1) * width + x);
+            }
+
+            for (let y = 0; y < height; y++) {
+              enqueue(y * width);
+              enqueue(y * width + (width - 1));
+            }
+
+            while (head < queue.length) {
+              const index = queue[head++];
+              const pixelOffset = index * 4;
+              const r = data[pixelOffset];
+              const g = data[pixelOffset + 1];
+              const b = data[pixelOffset + 2];
+
+              const px = index % width;
+              const py = Math.floor(index / width);
+
+              if (px > 0) {
+                const left = index - 1;
+                if (!removeMask[left] && isColorNear(data, left * 4, r, g, b, tolerance)) enqueue(left);
+              }
+              if (px < width - 1) {
+                const right = index + 1;
+                if (!removeMask[right] && isColorNear(data, right * 4, r, g, b, tolerance)) enqueue(right);
+              }
+              if (py > 0) {
+                const up = index - width;
+                if (!removeMask[up] && isColorNear(data, up * 4, r, g, b, tolerance)) enqueue(up);
+              }
+              if (py < height - 1) {
+                const down = index + width;
+                if (!removeMask[down] && isColorNear(data, down * 4, r, g, b, tolerance)) enqueue(down);
+              }
+            }
+
+            for (let i = 0; i < removeMask.length; i++) {
+              if (removeMask[i]) {
+                data[i * 4 + 3] = 0;
+              }
+            }
+
+            ctx.putImageData(imageData, 0, 0);
+            resolve(canvas.toDataURL("image/png"));
+          } catch (error) {
+            reject(error);
+          }
+        };
+        img.onerror = () => reject(new Error("Failed to load image for local removal"));
+        img.src = dataUrl;
+      });
+    }
+
+    function isColorNear(data, offset, r, g, b, tolerance) {
+      const dr = data[offset] - r;
+      const dg = data[offset + 1] - g;
+      const db = data[offset + 2] - b;
+      return Math.sqrt(dr * dr + dg * dg + db * db) <= tolerance;
+    }
+
+    function blobToDataUrl(blob) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error("Failed to read remove.bg result"));
+        reader.readAsDataURL(blob);
+      });
+    }
+
+    async function fileToDataURL(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+    }
+
+    function trimCanvas(sourceCanvas) {
+      const ctx = sourceCanvas.getContext("2d");
+      const { width, height } = sourceCanvas;
+      const pixels = ctx.getImageData(0, 0, width, height).data;
+      let top = height;
+      let left = width;
+      let right = 0;
+      let bottom = 0;
+      let hasInk = false;
+
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          const idx = (y * width + x) * 4;
+          const r = pixels[idx];
+          const g = pixels[idx + 1];
+          const b = pixels[idx + 2];
+          const a = pixels[idx + 3];
+          const isWhite = r > 245 && g > 245 && b > 245;
+          if (a > 0 && !isWhite) {
+            hasInk = true;
+            if (x < left) left = x;
+            if (x > right) right = x;
+            if (y < top) top = y;
+            if (y > bottom) bottom = y;
+          }
+        }
+      }
+
+      if (!hasInk) {
+        return null;
+      }
+
+      const padding = 4;
+      left = Math.max(0, left - padding);
+      top = Math.max(0, top - padding);
+      right = Math.min(width - 1, right + padding);
+      bottom = Math.min(height - 1, bottom + padding);
+
+      const trimmed = document.createElement("canvas");
+      trimmed.width = right - left + 1;
+      trimmed.height = bottom - top + 1;
+      const trimmedCtx = trimmed.getContext("2d");
+      trimmedCtx.drawImage(
+        sourceCanvas,
+        left,
+        top,
+        trimmed.width,
+        trimmed.height,
+        0,
+        0,
+        trimmed.width,
+        trimmed.height
+      );
+      return trimmed;
+    }
+
+    function buildTextSignature(text, isInitials) {
+      const canvas = document.createElement("canvas");
+      canvas.width = 600;
+      canvas.height = 200;
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "rgba(255, 255, 255, 0)";
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = "#000000";
+      ctx.font = isInitials ? "bold 120px 'Segoe UI', sans-serif" : "84px 'Brush Script MT', 'Segoe Script', cursive";
+      ctx.textBaseline = "middle";
+      ctx.fillText(text, 18, canvas.height / 2);
+
+      const trimmed = trimCanvas(canvas);
+      return trimmed ? trimmed.toDataURL("image/png") : "";
+    }
+
+    createSignatureBtn.addEventListener("click", () => {
+      if (activeMode === "draw") {
+        const trimmed = trimCanvas(drawCanvas);
+        if (!trimmed) {
+          setStatus("Draw your signature first.");
+          return;
+        }
+        updatePreview(trimmed.toDataURL("image/png"));
+        setStatus("Signature created. Tap the PDF to place it.");
+        return;
+      }
+
+      if (activeMode === "type") {
+        const value = typedSignatureInput.value.trim();
+        if (!value) {
+          setStatus("Type your signature text first.");
+          return;
+        }
+        const dataUrl = buildTextSignature(value, false);
+        if (!dataUrl) {
+          setStatus("Unable to create typed signature.");
+          return;
+        }
+        updatePreview(dataUrl);
+        setStatus("Signature created. Tap the PDF to place it.");
+        return;
+      }
+
+      if (activeMode === "initials") {
+        const value = initialsInput.value.trim().toUpperCase();
+        if (!value) {
+          setStatus("Enter initials first.");
+          return;
+        }
+        const dataUrl = buildTextSignature(value, true);
+        if (!dataUrl) {
+          setStatus("Unable to create initials signature.");
+          return;
+        }
+        updatePreview(dataUrl);
+        setStatus("Initials created. Tap the PDF to place them.");
+        return;
+      }
+
+      if (activeMode === "image") {
+        if (!imageModeDataUrl) {
+          setStatus("Upload a signature image first.");
+          return;
+        }
+        updatePreview(imageModeDataUrl);
+        setStatus("Image signature ready. Tap the PDF to place it.");
+      }
+    });
+
+    function renderStampsForCurrentPage() {
+      signatureLayer.innerHTML = "";
+      stamps
+        .filter((stamp) => stamp.page === currentPage)
+        .forEach((stamp) => {
+          const node = createStampNode(stamp);
+          signatureLayer.appendChild(node);
+        });
+
+      if (!stamps.some((stamp) => stamp.id === selectedStampId)) {
+        selectedStampId = null;
+      }
+      refreshStampSelectionState();
+    }
+
+    function createStampNode(stamp) {
+      const node = document.createElement("div");
+      node.className = "stamp";
+      if (stamp.id === selectedStampId) {
+        node.classList.add("selected");
+      }
+      node.dataset.stampId = String(stamp.id);
+      applyStampNodeLayout(node, stamp);
+
+      const img = document.createElement("img");
+      img.src = stamp.dataUrl;
+      img.alt = "Signature stamp";
+      node.appendChild(img);
+
+      const resizeHandle = document.createElement("div");
+      resizeHandle.className = "stamp-resize-handle";
+      resizeHandle.title = "Resize signature";
+      node.appendChild(resizeHandle);
+
+      let dragging = false;
+      let resizing = false;
+      const dragOffset = { x: 0, y: 0 };
+
+      node.addEventListener("pointerdown", (evt) => {
+        if (evt.target === resizeHandle) return;
+        selectStamp(stamp.id);
+        dragging = true;
+        const rect = node.getBoundingClientRect();
+        dragOffset.x = evt.clientX - rect.left;
+        dragOffset.y = evt.clientY - rect.top;
+        node.setPointerCapture(evt.pointerId);
+        evt.preventDefault();
+        evt.stopPropagation();
+      });
+
+      node.addEventListener("pointermove", (evt) => {
+        if (!dragging) return;
+        const wrapperRect = pdfWrapper.getBoundingClientRect();
+        const stampPixels = getStampPixels(stamp);
+        let newLeft = evt.clientX - wrapperRect.left - dragOffset.x;
+        let newTop = evt.clientY - wrapperRect.top - dragOffset.y;
+
+        updateStampFromPixels(
+          stamp,
+          newLeft + stampPixels.width / 2,
+          newTop + stampPixels.height / 2,
+          stampPixels.width,
+          stampPixels.height
+        );
+        applyStampNodeLayout(node, stamp);
+      });
+
+      const stopDrag = (evt) => {
+        if (!dragging) return;
+        dragging = false;
+        if (evt && evt.pointerId !== undefined) {
+          node.releasePointerCapture(evt.pointerId);
+        }
+      };
+
+      node.addEventListener("pointerup", stopDrag);
+      node.addEventListener("pointercancel", stopDrag);
+
+      resizeHandle.addEventListener("pointerdown", (evt) => {
+        selectStamp(stamp.id);
+        resizing = true;
+        resizeHandle.setPointerCapture(evt.pointerId);
+        evt.preventDefault();
+        evt.stopPropagation();
+      });
+
+      resizeHandle.addEventListener("pointermove", (evt) => {
+        if (!resizing) return;
+        const wrapperRect = pdfWrapper.getBoundingClientRect();
+        const stampPixels = getStampPixels(stamp);
+        const pointerX = evt.clientX - wrapperRect.left;
+        const pointerY = evt.clientY - wrapperRect.top;
+        const aspectRatio = stamp.aspectRatio || 0.3;
+        const widthFromX = (pointerX - stampPixels.x) * 2;
+        const widthFromY = ((pointerY - stampPixels.y) * 2) / aspectRatio;
+        const maxWidthByX = 2 * Math.min(stampPixels.x, pdfCanvas.width - stampPixels.x);
+        const maxWidthByY = (2 * Math.min(stampPixels.y, pdfCanvas.height - stampPixels.y)) / aspectRatio;
+        const maxWidth = Math.max(MIN_STAMP_WIDTH, Math.min(maxWidthByX, maxWidthByY));
+        const nextWidth = clamp(Math.max(widthFromX, widthFromY), MIN_STAMP_WIDTH, maxWidth);
+        const nextHeight = nextWidth * aspectRatio;
+
+        updateStampFromPixels(stamp, stampPixels.x, stampPixels.y, nextWidth, nextHeight);
+        applyStampNodeLayout(node, stamp);
+      });
+
+      const stopResize = (evt) => {
+        if (!resizing) return;
+        resizing = false;
+        if (evt && evt.pointerId !== undefined) {
+          resizeHandle.releasePointerCapture(evt.pointerId);
+        }
+      };
+
+      resizeHandle.addEventListener("pointerup", stopResize);
+      resizeHandle.addEventListener("pointercancel", stopResize);
+      node.addEventListener("click", (evt) => {
+        selectStamp(stamp.id);
+        evt.stopPropagation();
+      });
+
+      return node;
+    }
+
+    pdfWrapper.addEventListener("click", (evt) => {
+      if (!pdfDoc || !currentViewport) {
+        setStatus("Upload a PDF first.");
+        return;
+      }
+      if (!signatureDataUrl || !signatureNaturalWidth || !signatureNaturalHeight) {
+        setStatus("Create a signature first.");
+        return;
+      }
+      if (evt.target.closest(".stamp")) {
+        return;
+      }
+
+      const rect = pdfWrapper.getBoundingClientRect();
+      const x = evt.clientX - rect.left;
+      const y = evt.clientY - rect.top;
+      const targetWidth = clamp(Number(signatureWidthInput.value) || 180, MIN_STAMP_WIDTH, Math.max(MIN_STAMP_WIDTH, pdfCanvas.width - 20));
+      const ratio = signatureNaturalHeight / signatureNaturalWidth;
+      const targetHeight = Math.max(20, Math.round(targetWidth * ratio));
+
+      const stamp = {
+        id: ++stampIdCounter,
+        page: currentPage,
+        dataUrl: signatureDataUrl,
+        aspectRatio: ratio,
+        xRatio: 0,
+        yRatio: 0,
+        widthRatio: 0,
+        heightRatio: 0
+      };
+      updateStampFromPixels(stamp, x, y, targetWidth, targetHeight);
+      stamps.push(stamp);
+      selectedStampId = stamp.id;
+      renderStampsForCurrentPage();
+      setStatus(`Signature placed on page ${currentPage}. Drag to move it or use the blue handle to resize.`);
+    });
+
+    removeSelectedStampBtn.addEventListener("click", () => {
+      removeSelectedStamp();
+    });
+
+    removeStampsBtn.addEventListener("click", () => {
+      stamps.length = 0;
+      selectedStampId = null;
+      renderStampsForCurrentPage();
+      setStatus("All placed signatures removed.");
+    });
+
+    async function renderPage(pageNumber) {
+      if (!pdfDoc || !pdfJsApi) return;
+
+      if (currentRenderTask) {
+        currentRenderTask.cancel();
+        try {
+          await currentRenderTask.promise;
+        } catch (error) {
+          if (error?.name !== "RenderingCancelledException") {
+            throw error;
+          }
+        }
+      }
+
+      const page = await pdfDoc.getPage(pageNumber);
+      const baseViewport = page.getViewport({ scale: 1 });
+      const availableWidth = Math.max(280, viewerArea.clientWidth - 28);
+      const fitScale = Math.min(1.35, availableWidth / baseViewport.width);
+      const viewport = page.getViewport({ scale: fitScale * zoomMultiplier });
+      currentViewport = viewport;
+
+      pdfCanvas.width = viewport.width;
+      pdfCanvas.height = viewport.height;
+      signatureLayer.style.width = `${viewport.width}px`;
+      signatureLayer.style.height = `${viewport.height}px`;
+
+      currentRenderTask = page.render({
+        canvasContext: pdfCtx,
+        viewport
+      });
+
+      try {
+        await currentRenderTask.promise;
+      } catch (error) {
+        if (error?.name === "RenderingCancelledException") {
+          return;
+        }
+        throw error;
+      } finally {
+        currentRenderTask = null;
+      }
+
+      pageInfo.textContent = `Page ${currentPage} / ${pageCount}`;
+      prevPageBtn.disabled = currentPage <= 1;
+      nextPageBtn.disabled = currentPage >= pageCount;
+      updateZoomButtons();
+      renderStampsForCurrentPage();
+    }
+
+    pdfInput.addEventListener("change", async () => {
+      if (!pdfJsApi) {
+        setStatus("PDF viewer failed to load. Refresh the page and try again.");
+        return;
+      }
+
+      const file = pdfInput.files?.[0];
+      if (!file) return;
+      if (file.type !== "application/pdf") {
+        setStatus("Please upload a valid PDF file.");
+        return;
+      }
+
+      try {
+        const arrayBuffer = await file.arrayBuffer();
+        // Store a copy to avoid ArrayBuffer being detached by PDF.js
+        pdfBytes = arrayBuffer.slice(0);
+        const loaded = await pdfJsApi.getDocument({ data: arrayBuffer }).promise;
+        pdfDoc = loaded;
+        pageCount = pdfDoc.numPages;
+        currentPage = 1;
+        zoomMultiplier = 1;
+        stamps.length = 0;
+        selectedStampId = null;
+        renderStampsForCurrentPage();
+        await renderPage(currentPage);
+        setStatus("PDF uploaded. Create and place your signature.");
+      } catch (error) {
+        console.error(error);
+        setStatus("Failed to load PDF.");
+      }
+    });
+
+    prevPageBtn.addEventListener("click", async () => {
+      if (!pdfDoc || currentPage <= 1) return;
+      currentPage -= 1;
+      await renderPage(currentPage);
+    });
+
+    nextPageBtn.addEventListener("click", async () => {
+      if (!pdfDoc || currentPage >= pageCount) return;
+      currentPage += 1;
+      await renderPage(currentPage);
+    });
+
+    zoomOutBtn.addEventListener("click", async () => {
+      if (!pdfDoc) return;
+      zoomMultiplier = clamp(Number((zoomMultiplier - ZOOM_STEP).toFixed(2)), MIN_ZOOM, MAX_ZOOM);
+      await renderPage(currentPage);
+    });
+
+    zoomResetBtn.addEventListener("click", async () => {
+      if (!pdfDoc) return;
+      zoomMultiplier = 1;
+      await renderPage(currentPage);
+    });
+
+    zoomInBtn.addEventListener("click", async () => {
+      if (!pdfDoc) return;
+      zoomMultiplier = clamp(Number((zoomMultiplier + ZOOM_STEP).toFixed(2)), MIN_ZOOM, MAX_ZOOM);
+      await renderPage(currentPage);
+    });
+
+    downloadPdfBtn.addEventListener("click", async () => {
+      if (!pdfBytes || stamps.length === 0) {
+        setStatus("Upload PDF and place at least one signature.");
+        return;
+      }
+
+      try {
+        const outDoc = await PDFDocument.load(pdfBytes);
+        const pages = outDoc.getPages();
+
+        for (const stamp of stamps) {
+          const targetPage = pages[stamp.page - 1];
+          if (!targetPage) continue;
+
+          const pngImage = await outDoc.embedPng(stamp.dataUrl);
+          const pageWidth = targetPage.getWidth();
+          const pageHeight = targetPage.getHeight();
+
+          const drawWidth = pageWidth * stamp.widthRatio;
+          const drawHeight = pageHeight * stamp.heightRatio;
+          const pdfX = pageWidth * (stamp.xRatio - stamp.widthRatio / 2);
+          const pdfY = pageHeight - (pageHeight * (stamp.yRatio + stamp.heightRatio / 2));
+
+          targetPage.drawImage(pngImage, {
+            x: pdfX,
+            y: pdfY,
+            width: drawWidth,
+            height: drawHeight
+          });
+        }
+
+        const outBytes = await outDoc.save();
+        const blob = new Blob([outBytes], { type: "application/pdf" });
+        const url = URL.createObjectURL(blob);
+
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = "signed-document.pdf";
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(url);
+        setStatus("Signed PDF downloaded.");
+      } catch (error) {
+        console.error(error);
+        setStatus("Failed to export signed PDF.");
+      }
+    });
+
+    let resizeTimer = null;
+    window.addEventListener("resize", () => {
+      if (!pdfDoc) return;
+      window.clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(() => {
+        renderPage(currentPage).catch((error) => {
+          console.error(error);
+          setStatus("Failed to resize the PDF preview.");
+        });
+      }, 120);
+    });
+
+    document.addEventListener("keydown", (evt) => {
+      if (selectedStampId === null) return;
+      const targetTag = evt.target?.tagName;
+      if (targetTag === "INPUT" || targetTag === "TEXTAREA") return;
+      if (evt.key === "Delete" || evt.key === "Backspace") {
+        evt.preventDefault();
+        removeSelectedStamp();
+      }
+    });
+
+    resetPreview();
+    updateStampActionButtons();
+    updateZoomButtons();
+    setStatus("Upload a PDF to begin.");
+  </script>
+</body>
+</html>
